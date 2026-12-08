@@ -2,10 +2,11 @@ services:
   google-recorder:
     build: .
     image: ghcr.io/benklop/google-recorder-cli:latest
-    init: true
     volumes:
       # auth.json + the dedicated Chrome profile. Seed this from a desktop login
-      # (see docs/container.md) and chown it to uid 1000.
+      # (see docs/container.md) and make it writable by uid 1000.
+      # Rootless Podman: add `userns_mode: keep-id` below, or run
+      #   podman unshare chown -R 1000:1000 ./config
       - ./config:/config
       # bulk download destination (the container's working directory)
       - ./data/transcripts:/downloads

@@ -61,7 +61,8 @@ USER node
 ENV HOME=/home/node \
     GOOGLE_RECORDER_CONFIG_DIR=/config \
     GOOGLE_RECORDER_CHROME_NO_SANDBOX=1 \
-    NODE_ENV=production
+    NODE_ENV=production \
+    TINI_SUBREAPER=1
 
 WORKDIR /downloads
 

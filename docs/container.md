@@ -149,6 +149,12 @@ Caveats:
 - `/downloads` — default working directory for bulk output.
 - The container runs as uid/gid **1000** (`node`). Bind mounts must be writable
   by that uid; the entrypoint fails with a clear message if they are not.
+- **Rootless Podman** maps container uids into a subuid range, so a directory
+  owned by your host uid is *not* writable by container uid 1000. Either map
+  the user (`podman run --userns=keep-id …`, or `userns_mode: keep-id` in
+  compose) or fix the mapped ownership:
+  `podman unshare chown -R 1000:1000 ./config`. With Docker, a plain
+  `chown -R 1000:1000 ./config` is enough.
 
 `auth.json` contains live Google session cookies. Do not bake it into an image,
 commit it, or attach it to a support ticket.
@@ -197,7 +203,7 @@ by `Type=oneshot`, but avoid overlapping cron runs.
 | Symptom | Cause / fix |
 |---|---|
 | `No X display found` | `auth` needs a GUI; use method A, B, or `--manual`. |
-| `/config is not writable by uid 1000` | `chown -R 1000:1000` the bind mount. |
+| `/config is not writable by uid 1000` | Docker: `chown -R 1000:1000` the bind mount. Rootless Podman: `podman unshare chown -R 1000:1000`, or run with `--userns=keep-id`. |
 | `Could not find Chrome` | The image ships Chrome; this means you overrode `GOOGLE_RECORDER_CHROME_PATH`/`CHANNEL`. |
 | Chrome exits immediately | Set `GOOGLE_RECORDER_CHROME_NO_SANDBOX=1` (the image default) or grant user namespaces. |
 | `Target page, context or browser has been closed` | Usually a stale profile lock or OOM; remove `browser-profile/Singleton*` and give the container more memory. |
