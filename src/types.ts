@@ -68,12 +68,23 @@ export type RecordingListResponse = [
 
 // GetTranscription response:
 // [[[segments], ...]]
-// Each segment: [[words], speaker_id, language]
-// Each word: [text, formatted_text, start_ms_str, end_ms_str, ...]
+// Each segment: [[words], segment_speaker_id, language]
+// NOTE: the segment-level speaker id is always 0 now. Per-turn diarization is
+// carried by each word: word[6] = [turnStart, speakerId] with 1-based ids and
+// 0 for untagged words.
+// Each word: [text, formatted_text, start_ms_str, end_ms_str, null, null, [group, speakerId]]
 export type TranscriptionResponse = [
   Array<[
-    Array<[string, string | null, string, string, unknown, unknown, unknown]>,
-    number,  // speaker ID
+    Array<[
+      string,
+      string | null,
+      string,
+      string,
+      unknown,
+      unknown,
+      [number, number] | unknown,
+    ]>,
+    number,  // legacy segment-level speaker ID (now always 0)
     string,  // language code
   ]>
 ];

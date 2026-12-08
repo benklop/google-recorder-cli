@@ -5,14 +5,22 @@
  * Cookies are extracted from Chrome DevTools and stored locally.
  */
 
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import * as readline from 'node:readline';
 import type { AuthData } from './types.js';
 
-const CONFIG_DIR = join(homedir(), '.config', 'google-recorder');
+/**
+ * Where `auth.json` and the dedicated Chrome profile live.
+ *
+ * Override with `GOOGLE_RECORDER_CONFIG_DIR` for containers, where the state
+ * directory is a mounted volume rather than `$HOME/.config`.
+ */
+const CONFIG_DIR = process.env.GOOGLE_RECORDER_CONFIG_DIR?.trim()
+  ? resolve(process.env.GOOGLE_RECORDER_CONFIG_DIR.trim())
+  : join(homedir(), '.config', 'google-recorder');
 const AUTH_FILE = join(CONFIG_DIR, 'auth.json');
 
 /** Host that serves the Recorder gRPC-web PlaybackService. */

@@ -10,8 +10,12 @@ import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { DEFAULT_API_KEY, extractSapisid, loadAuth, saveAuth, testAuth, testAuthData } from './auth.js';
+import { fetchClientConfig } from './clientconfig.js';
 
-const CONFIG_DIR = join(homedir(), '.config', 'google-recorder');
+/** Keep in sync with auth.ts — override for containers via a mounted volume. */
+const CONFIG_DIR = process.env.GOOGLE_RECORDER_CONFIG_DIR?.trim()
+  ? resolve(process.env.GOOGLE_RECORDER_CONFIG_DIR.trim())
+  : join(homedir(), '.config', 'google-recorder');
 const RECORDER_URL = 'https://recorder.google.com';
 const RECORDER_API_HOST = 'pixelrecorder-pa.clients6.google.com';
 // Generous window so SSO redirects + 2FA/Duo can be completed at the user's pace.
@@ -34,6 +38,45 @@ function getProfileDir(): string {
 
 function getProfileName(): string {
   return process.env.CLI_SHARED_CHROME_PROFILE?.trim() || 'Default';
+}
+
+/**
+ * Launch options for the dedicated Recorder profile, shared by the interactive
+ * login and the silent headless refresh.
+ *
+ * The profile is deliberately opened with Chrome's portable "basic" password
+ * store: a profile encrypted with the desktop's keyring cannot be read on
+ * another machine or inside a container (the keyring key stays behind), which
+ * is exactly what makes a prepared profile portable into a container.
+ * Container-specific flags are opt-in so desktop behaviour is unchanged.
+ */
+function chromeLaunchOptions(headless: boolean) {
+  const executablePath = process.env.GOOGLE_RECORDER_CHROME_PATH?.trim();
+  const channel = process.env.GOOGLE_RECORDER_CHROME_CHANNEL?.trim() || 'chrome';
+
+  const args = [
+    '--disable-blink-features=AutomationControlled',
+    `--profile-directory=${getProfileName()}`,
+    '--password-store=basic',
+    // /dev/shm is 64 MB by default in Docker; Chrome crashes without this.
+    '--disable-dev-shm-usage',
+  ];
+
+  if (process.env.GOOGLE_RECORDER_CHROME_NO_SANDBOX === '1') {
+    args.push('--no-sandbox');
+  }
+
+  const extraArgs = process.env.GOOGLE_RECORDER_CHROME_ARGS?.trim();
+  if (extraArgs) {
+    args.push(...extraArgs.split(/\s+/));
+  }
+
+  return {
+    ...(executablePath ? { executablePath } : { channel }),
+    headless,
+    args,
+    viewport: { width: 1280, height: 800 },
+  };
 }
 
 type CookieSource = {
@@ -111,11 +154,16 @@ export function attachApiKeyCollector(context: RequestObservable): ApiKeyCollect
 async function resolveApiKey(
   collector: ApiKeyCollector | null,
   credentials: { sapisid: string; cookies: string; authUser: number }
-): Promise<{ apiKey: string; validated: boolean }> {
+): Promise<{ apiKey: string; validated: boolean; email?: string }> {
   const candidates: string[] = [];
   const add = (key: string | null | undefined): void => {
     if (key && !candidates.includes(key)) candidates.push(key);
   };
+
+  // The app's own config endpoint is the authoritative source for the current
+  // key (it also rotates), so try it before anything we observed or guessed.
+  const config = await fetchClientConfig(credentials.cookies);
+  add(config?.apiKey);
 
   for (const key of collector?.recorderKeys ?? []) add(key);
   for (const key of collector?.otherKeys ?? []) add(key);
@@ -124,13 +172,13 @@ async function resolveApiKey(
 
   for (const apiKey of candidates) {
     if (await testAuthData({ ...credentials, apiKey })) {
-      return { apiKey, validated: true };
+      return { apiKey, validated: true, email: config?.email };
     }
   }
 
   // Nothing validated (expired session, offline, …): keep the best guess so the
   // next run can still work once the session is fresh.
-  return { apiKey: candidates[0] ?? DEFAULT_API_KEY, validated: false };
+  return { apiKey: candidates[0] ?? DEFAULT_API_KEY, validated: false, email: config?.email };
 }
 
 function readBridgeDaemonState(): { port: number; profileDir: string } | null {
@@ -191,11 +239,15 @@ async function extractAndSaveCookies(
   }
 
   // Capture the API key too — without it every API call fails with 403.
-  const { apiKey, validated } = await resolveApiKey(collector, {
+  const { apiKey, validated, email } = await resolveApiKey(collector, {
     sapisid,
     cookies: cookieString,
     authUser,
   });
+
+  if (email && !quiet) {
+    console.log(`Signed in as ${email}.`);
+  }
 
   if (!quiet) {
     if (validated) {
@@ -249,8 +301,18 @@ async function refreshCookiesFromBridgeDaemon(authUser: number): Promise<boolean
  * Open Chrome with a persistent profile, log in if needed, and extract cookies.
  */
 export async function browserAuth(authUser: number): Promise<void> {
+  // The interactive login needs a real browser window. Give a useful error in
+  // headless environments instead of Playwright's "Missing X server" message.
+  if (process.platform === 'linux' && !process.env.DISPLAY) {
+    console.error('No X display found — the one-time login needs a browser window.');
+    console.error('Options:');
+    console.error('  - run inside `xvfb-run -a` and drive it over VNC, or');
+    console.error('  - forward a display: docker run -e DISPLAY -v /tmp/.X11-unix:/tmp/.X11-unix ...');
+    console.error('  - paste cookies instead: `google-recorder auth --manual`');
+    process.exit(1);
+  }
+
   const profileDir = getProfileDir();
-  const profileName = getProfileName();
   if (!existsSync(CONFIG_DIR)) {
     mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 });
   }
@@ -260,15 +322,10 @@ export async function browserAuth(authUser: number): Promise<void> {
 
   let context: Awaited<ReturnType<typeof chromium.launchPersistentContext>>;
   try {
-    context = await chromium.launchPersistentContext(profileDir, {
-      channel: 'chrome',
-      headless: false,
-      args: [
-        '--disable-blink-features=AutomationControlled',
-        `--profile-directory=${profileName}`,
-      ],
-      viewport: { width: 1280, height: 800 },
-    });
+    context = await chromium.launchPersistentContext(
+      profileDir,
+      chromeLaunchOptions(false)
+    );
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     if (msg.includes('channel') || msg.includes('chrome') || msg.includes('executable')) {
@@ -405,21 +462,16 @@ export async function refreshCookies(authUser: number): Promise<boolean> {
   }
 
   const profileDir = getProfileDir();
-  const profileName = getProfileName();
   if (!existsSync(profileDir)) {
     return false;
   }
 
   let context: Awaited<ReturnType<typeof chromium.launchPersistentContext>>;
   try {
-    context = await chromium.launchPersistentContext(profileDir, {
-      channel: 'chrome',
-      headless: true,
-      args: [
-        '--disable-blink-features=AutomationControlled',
-        `--profile-directory=${profileName}`,
-      ],
-    });
+    context = await chromium.launchPersistentContext(
+      profileDir,
+      chromeLaunchOptions(true)
+    );
   } catch {
     return false;
   }

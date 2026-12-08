@@ -1,0 +1,20 @@
+services:
+  google-recorder:
+    build: .
+    image: ghcr.io/benklop/google-recorder-cli:latest
+    init: true
+    volumes:
+      # auth.json + the dedicated Chrome profile. Seed this from a desktop login
+      # (see docs/container.md) and chown it to uid 1000.
+      - ./config:/config
+      # bulk download destination (the container's working directory)
+      - ./data/transcripts:/downloads
+
+    # The image is a CLI, not a daemon. Run one-shot commands:
+    #
+    #   docker compose run --rm google-recorder auth --check
+    #   docker compose run --rm google-recorder list
+    #   docker compose run --rm google-recorder download --skip-existing -n 500
+    #   docker compose run --rm google-recorder download-audio --skip-existing -n 500
+    #
+    # The one-time interactive login needs a display; see docs/container.md.

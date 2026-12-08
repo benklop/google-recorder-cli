@@ -2,3 +2,7 @@ node_modules/
 dist/
 *.tsbuildinfo
 .DS_Store
+
+# container state: credentials and downloaded recordings
+config/
+data/

@@ -15,6 +15,7 @@ import type {
   TranscriptionResponse,
 } from './types.js';
 import { loadAuth, persistApiKey, DEFAULT_API_KEY } from './auth.js';
+import { fetchClientConfig } from './clientconfig.js';
 
 const API_BASE =
   'https://pixelrecorder-pa.clients6.google.com/$rpc/java.com.google.wireless.android.pixel.recorder.protos.PlaybackService';
@@ -141,16 +142,34 @@ async function apiRequest<T>(
     auth = freshAuth;
   }
 
-  // On a 403 caused by the API key: re-capture it from the browser profile
-  // (the web app's key can rotate), falling back to the built-in public key.
+  // On a 403 caused by the API key (it rotates): the app's own config endpoint
+  // is the cheapest correct source, no browser required. Then try a profile
+  // re-capture, and finally the built-in public key.
   if (response.status === 403 && isApiKeyError(text)) {
-    const freshAuth = await tryAutoRefresh(auth.authUser);
-    if (freshAuth && freshAuth.apiKey !== auth.apiKey) {
-      onAuthRefreshed?.(freshAuth);
-      response = await makeApiRequest(endpoint, body, freshAuth);
-      text = await response.text();
-      auth = freshAuth;
+    const config = await fetchClientConfig(auth.cookies);
+    if (config && config.apiKey !== auth.apiKey) {
+      const retryAuth: AuthData = { ...auth, apiKey: config.apiKey };
+      const retry = await makeApiRequest(endpoint, body, retryAuth);
+      const retryText = await retry.text();
+      if (retry.ok) {
+        persistApiKey(config.apiKey);
+        onAuthRefreshed?.(retryAuth);
+        auth = retryAuth;
+        response = retry;
+        text = retryText;
+      }
     }
+
+    if (!response.ok) {
+      const freshAuth = await tryAutoRefresh(auth.authUser);
+      if (freshAuth && freshAuth.apiKey !== auth.apiKey) {
+        onAuthRefreshed?.(freshAuth);
+        auth = freshAuth;
+        response = await makeApiRequest(endpoint, body, freshAuth);
+        text = await response.text();
+      }
+    }
+
     if (!response.ok && auth.apiKey !== DEFAULT_API_KEY) {
       const fallback: AuthData = { ...auth, apiKey: DEFAULT_API_KEY };
       const retry = await makeApiRequest(endpoint, body, fallback);
@@ -158,6 +177,7 @@ async function apiRequest<T>(
       if (retry.ok) {
         persistApiKey(DEFAULT_API_KEY);
         onAuthRefreshed?.(fallback);
+        auth = fallback;
         response = retry;
         text = retryText;
       }

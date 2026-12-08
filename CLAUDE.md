@@ -49,21 +49,42 @@ The key is public (baked into the recorder.google.com frontend) but can rotate, 
 - `browser-auth.ts` → `attachApiKeyCollector(context)` listens for `request` events and reads
   `x-goog-api-key` off Recorder API traffic (`pixelrecorder-pa.clients6.google.com` first, other
   `clients6.google.com` hosts as weaker candidates).
-- `resolveApiKey()` validates each candidate with a real `GetRecordingList` call
+- `clientconfig.ts` → `fetchClientConfig(cookies)` GETs
+  `https://recorder.google.com/clientconfig`. It is the authoritative key source (it also
+  returns `firstPartyApiUrl`, and `email` when cookies are valid), needs no browser, and works
+  unauthenticated. `resolveApiKey()` tries it first; `apiRequest`'s 403 path retries with it
+  before touching Chrome.
+- `resolveApiKey()` validates every candidate with a real `GetRecordingList` call
   (`testAuthData`), so a key belonging to a *different* Google API is never saved. Order:
-  observed Recorder keys → other observed keys → previously saved key → `DEFAULT_API_KEY`
-  (`auth.ts`), the built-in public web key used as last resort.
+  `/clientconfig` → observed Recorder keys → other observed keys → previously saved key →
+  `DEFAULT_API_KEY` (`auth.ts`), the built-in public web key used as last resort.
 - `saveAuth(cookies, authUser, apiKey)` persists cookies **and** key together; it also defaults
   to `DEFAULT_API_KEY` so an older auth.json without a key keeps working.
 - Runtime self-healing: `api.ts` `ensureAuth` fills a missing key; `apiRequest` treats a 403
-  whose body looks like an API-key error as recoverable — it re-captures via
-  `tryAutoRefresh()` (headless) and, failing that, retries once with `DEFAULT_API_KEY`
-  (`persistApiKey`). 401 keeps its own refresh-then-interactive path.
+  whose body looks like an API-key error as recoverable — `/clientconfig`, then
+  `tryAutoRefresh()` (headless), then `DEFAULT_API_KEY` (`persistApiKey`). 401 keeps its own
+  refresh-then-interactive path.
+
+### Container / headless notes
+- `chromeLaunchOptions()` is the single place Chrome flags are built. It always passes
+  `--password-store=basic` so the dedicated profile is portable between a desktop and a
+  container (a keyring-encrypted profile is not), plus `--disable-dev-shm-usage`.
+- `browserAuth()` refuses to start without `$DISPLAY` on Linux and prints the alternatives
+  instead of Playwright's "Missing X server" error.
+- `docs/container.md` is the user-facing guide: desktop profile seeding, X11 passthrough,
+  cookie paste, refresh semantics, scheduling.
 
 ### Env vars
 - `GOOGLE_RECORDER_LOGIN_TIMEOUT_MS` — interactive login wait (default `600000`; `0` = unlimited;
   use for slow SSO/Duo).
 - `GOOGLE_RECORDER_NO_AUTO_LOGIN=1` — disable the auto one-tap re-login window.
+- `GOOGLE_RECORDER_CONFIG_DIR` — override the state dir (`auth.json` + `browser-profile`);
+  the container image sets `/config`.
+- `GOOGLE_RECORDER_CHROME_NO_SANDBOX=1` — add `--no-sandbox` (container default; needed when
+  user namespaces are unavailable).
+- `GOOGLE_RECORDER_CHROME_PATH` / `GOOGLE_RECORDER_CHROME_CHANNEL` — choose the Chrome binary
+  or Playwright channel (default `chrome`).
+- `GOOGLE_RECORDER_CHROME_ARGS` — extra Chrome flags, space-separated.
 - `CLI_SHARED_CHROME_USER_DATA_DIR` / `CLI_SHARED_CHROME_PROFILE` — point auth at a shared Chrome
   profile dir (optional; also enables the `chatgpt-bridge` daemon CDP refresh path).
 

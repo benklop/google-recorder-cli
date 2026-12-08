@@ -4,6 +4,22 @@ CLI tool for downloading transcripts and audio from [Google Recorder](https://re
 
 Google Recorder is a voice recording app on Pixel phones that automatically transcribes recordings and syncs them to the cloud. This tool lets you download transcripts and audio files programmatically from the command line.
 
+## This fork
+
+`benklop/google-recorder-cli` is a fork of
+[dylantmoore/google-recorder-cli](https://github.com/dylantmoore/google-recorder-cli)
+with the community fixes that headless deployments need:
+
+- **API key capture and recovery** (blakxwhte, upstream PR #3): the key is read
+  from the app, validated, and re-fetched on rotation. It is also fetched from
+  `/clientconfig`, which needs no browser.
+- **Per-word speaker diarization and NaN date fixes** (tonyfouts, upstream PR #2).
+- **Container support**: a Dockerfile, compose file, portable Chrome profile
+  (`--password-store=basic`), headless-safe Chrome flags, and a configurable
+  state directory (`GOOGLE_RECORDER_CONFIG_DIR`).
+
+See [docs/container.md](docs/container.md) for running it headless.
+
 ## Features
 
 - List and search recordings
@@ -39,6 +55,25 @@ Or run directly without installing globally:
 ```bash
 node dist/cli.js <command>
 ```
+
+### Container (headless)
+
+The image bundles Node and Google Chrome. Authentication still needs a Google
+browser session once; the recommended flow is to log in on a desktop and copy
+the profile to the server:
+
+```bash
+# on a Linux desktop
+export GOOGLE_RECORDER_CONFIG_DIR="$PWD/config"
+node dist/cli.js auth
+
+# on the server, after copying ./config there and chowning it to uid 1000
+docker compose run --rm google-recorder auth --check
+docker compose run --rm google-recorder list
+```
+
+Full instructions, alternatives, scheduling and troubleshooting:
+[docs/container.md](docs/container.md).
 
 ## Authentication Setup
 
