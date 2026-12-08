@@ -8,7 +8,7 @@
 import { Command } from 'commander';
 import { RecorderAPI } from './api.js';
 import { runAuthCommand, getAuthFilePath, loadAuth } from './auth.js';
-import { browserAuth, refreshCookies } from './browser-auth.js';
+import { browserAuth, refreshCookies, chromeLaunchOptions } from './browser-auth.js';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
@@ -416,6 +416,11 @@ program
     console.log('=============');
     console.log(`Auth file: ${authFile}`);
     console.log(`Auth file exists: ${existsSync(authFile)}`);
+
+    const chrome = chromeLaunchOptions(true);
+    const chromeTarget =
+      'executablePath' in chrome ? chrome.executablePath : `channel ${chrome.channel}`;
+    console.log(`Chrome:    ${chromeTarget}`);
 
     if (existsSync(authFile)) {
       try {

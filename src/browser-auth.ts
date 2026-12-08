@@ -40,6 +40,44 @@ function getProfileName(): string {
   return process.env.CLI_SHARED_CHROME_PROFILE?.trim() || 'Default';
 }
 
+/** Flatpak's exported Chrome launcher, system install then user install. */
+const FLATPAK_CHROME_EXPORTS = [
+  '/var/lib/flatpak/exports/bin/com.google.Chrome',
+  join(homedir(), '.local/share/flatpak/exports/bin/com.google.Chrome'),
+];
+
+/** Native Google Chrome binaries Playwright's `channel: 'chrome'` can find. */
+const NATIVE_CHROME_PATHS = [
+  '/opt/google/chrome/chrome',
+  '/usr/bin/google-chrome',
+  '/usr/bin/google-chrome-stable',
+];
+
+/**
+ * Pick the browser to drive.
+ *
+ * `channel: 'chrome'` only knows native installs. On Flatpak-only desktops
+ * (Fedora Silverblue, Bazzite, …) the exported launcher is the only Chrome
+ * there is, so use it when no native binary exists. Explicit env vars win.
+ */
+function resolveChromeTarget(): { channel: string } | { executablePath: string } {
+  const explicit = process.env.GOOGLE_RECORDER_CHROME_PATH?.trim();
+  if (explicit) return { executablePath: explicit };
+
+  const requested = process.env.GOOGLE_RECORDER_CHROME_CHANNEL?.trim();
+  if (requested === 'flatpak') {
+    const found = FLATPAK_CHROME_EXPORTS.find((path) => existsSync(path));
+    return { executablePath: found ?? FLATPAK_CHROME_EXPORTS[0] };
+  }
+  if (requested) return { channel: requested };
+
+  if (!NATIVE_CHROME_PATHS.some((path) => existsSync(path))) {
+    const flatpak = FLATPAK_CHROME_EXPORTS.find((path) => existsSync(path));
+    if (flatpak) return { executablePath: flatpak };
+  }
+  return { channel: 'chrome' };
+}
+
 /**
  * Launch options for the dedicated Recorder profile, shared by the interactive
  * login and the silent headless refresh.
@@ -49,11 +87,10 @@ function getProfileName(): string {
  * another machine or inside a container (the keyring key stays behind), which
  * is exactly what makes a prepared profile portable into a container.
  * Container-specific flags are opt-in so desktop behaviour is unchanged.
+ *
+ * Exported so the launch target can be inspected in tests/diagnostics.
  */
-function chromeLaunchOptions(headless: boolean) {
-  const executablePath = process.env.GOOGLE_RECORDER_CHROME_PATH?.trim();
-  const channel = process.env.GOOGLE_RECORDER_CHROME_CHANNEL?.trim() || 'chrome';
-
+export function chromeLaunchOptions(headless: boolean) {
   const args = [
     '--disable-blink-features=AutomationControlled',
     `--profile-directory=${getProfileName()}`,
@@ -72,7 +109,7 @@ function chromeLaunchOptions(headless: boolean) {
   }
 
   return {
-    ...(executablePath ? { executablePath } : { channel }),
+    ...resolveChromeTarget(),
     headless,
     args,
     viewport: { width: 1280, height: 800 },

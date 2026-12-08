@@ -69,6 +69,11 @@ The key is public (baked into the recorder.google.com frontend) but can rotate, 
 - `chromeLaunchOptions()` is the single place Chrome flags are built. It always passes
   `--password-store=basic` so the dedicated profile is portable between a desktop and a
   container (a keyring-encrypted profile is not), plus `--disable-dev-shm-usage`.
+- `resolveChromeTarget()` prefers `GOOGLE_RECORDER_CHROME_PATH`, then a native
+  `channel: 'chrome'`, then the Flatpak export (`com.google.Chrome`) when no native binary
+  exists. Playwright can drive the Flatpak launcher directly; its profile is portable because
+  of the basic password store. Flatpak gives the app a private `/tmp`, so config dirs under
+  `/tmp` do not persist.
 - `browserAuth()` refuses to start without `$DISPLAY` on Linux and prints the alternatives
   instead of Playwright's "Missing X server" error.
 - `docs/container.md` is the user-facing guide: desktop profile seeding, X11 passthrough,

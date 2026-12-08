@@ -47,6 +47,30 @@ config/auth.json                 # cookies + API key (mode 0600)
 config/browser-profile/          # the dedicated Chrome profile
 ```
 
+#### Flatpak Chrome (Fedora Silverblue, Bazzite, …)
+
+If Chrome is installed as the Flatpak and there is no native `google-chrome`,
+the CLI detects it automatically and drives its exported launcher — `auth`
+opens the Flatpak window with no configuration. To force it (or for a per-user
+install):
+
+```bash
+export GOOGLE_RECORDER_CHROME_PATH=/var/lib/flatpak/exports/bin/com.google.Chrome
+# per-user install: "$HOME/.local/share/flatpak/exports/bin/com.google.Chrome"
+node dist/cli.js auth
+```
+
+`google-recorder config` prints the resolved target, e.g.
+`Chrome: /var/lib/flatpak/exports/bin/com.google.Chrome`.
+
+Two Flatpak details:
+
+- The Flatpak gets a **private `/tmp`**, so a config dir under `/tmp` on the
+  desktop does not persist. The default `~/.config/google-recorder` is in the
+  shared home (`filesystems=home`) and is fine.
+- The profile it writes with `--password-store=basic` has been verified to
+  decrypt and read correctly inside the container image.
+
 ### 2. Copy it to the server
 
 ```bash

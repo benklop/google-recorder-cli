@@ -32,7 +32,8 @@ See [docs/container.md](docs/container.md) for running it headless.
 ## Requirements
 
 - Node.js 20 or later
-- Google Chrome installed (used for the one-time login and silent cookie refresh)
+- Google Chrome installed — native or Flatpak (used for the one-time login and
+  silent cookie refresh; the CLI auto-detects the Flatpak launcher)
 - A Google account with recordings synced to [recorder.google.com](https://recorder.google.com)
 
 ## Installation
